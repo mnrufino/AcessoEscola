@@ -115,11 +115,14 @@
     <div class="card">
       <h2>Leitor RFID (ESP32 via USB)</h2>
       <div id="noSerial" class="alert warn" style="display:none">Este navegador não tem Web Serial. Use Google Chrome ou Microsoft Edge e abra o sistema por <b>http://localhost</b> (iniciar.cmd) ou pelo arquivo direto.</div>
-      <p class="muted">115200 baud · o ESP32 envia <code>CARD:&lt;UID&gt;</code> e recebe <code>RESULT:AUTHORIZED</code> ou <code>RESULT:DENIED</code>.</p>
+      <p class="muted">Clique em <b>Conectar ESP32-C3</b> e escolha a porta (no Windows aparece como <b>Dispositivo Serial USB (COM…)</b>, ID USB 303A:1001). Depois da primeira vez, o sistema reconecta sozinho ao abrir a página ou ao plugar o cabo.</p>
       <div class="row">
-        <button class="b" id="btnCon">Conectar leitor</button>
+        <button class="b" id="btnCon">Conectar ESP32-C3</button>
+        <button class="b sec" id="btnOutra">Outra porta USB</button>
         <button class="b red" id="btnDes" disabled>Desconectar</button>
       </div>
+      <p class="muted" id="portInfo" style="margin-top:10px">Nenhuma porta aberta.</p>
+      <p class="muted">Protocolo: 115200 baud · o ESP32 envia <code>CARD:&lt;UID&gt;</code> e recebe <code>RESULT:AUTHORIZED</code> ou <code>RESULT:DENIED</code>. Feche o monitor serial do Arduino IDE antes de conectar: a porta só pode ser usada por um programa de cada vez.</p>
     </div>
     <div class="card"><h2>Comunicação</h2><div class="log" id="log"></div></div>
   </section>
@@ -269,18 +272,49 @@ function logLine(dir, txt) {
   if (l.textContent.length > 20000) l.textContent = l.textContent.slice(-15000);
   l.scrollTop = l.scrollHeight;
 }
-function setConn(on) {
-  $('pill').classList.toggle('on', on); $('pillTxt').textContent = on ? 'Leitor conectado' : 'Leitor desconectado';
-  $('btnCon').disabled = on; $('btnDes').disabled = !on;
+// ESP32-C3 com USB nativo aparece no Windows como "Dispositivo Serial USB" (VID 303A / PID 1001)
+var ESPRESSIF_VID = 0x303A, opening = false;
+function hex4(n) { return n == null ? '????' : n.toString(16).toUpperCase().padStart(4, '0'); }
+function portName(p) {
+  var i = p.getInfo ? p.getInfo() : {};
+  if (i.usbVendorId === ESPRESSIF_VID) return 'ESP32-C3 (USB ' + hex4(i.usbVendorId) + ':' + hex4(i.usbProductId) + ')';
+  return i.usbVendorId != null ? 'USB ' + hex4(i.usbVendorId) + ':' + hex4(i.usbProductId) : 'porta serial';
 }
-async function connect() {
+function setConn(on) {
+  $('pill').classList.toggle('on', on); $('pillTxt').textContent = on ? portName(port) + ' conectado' : 'Leitor desconectado';
+  $('btnCon').disabled = on; $('btnOutra').disabled = on; $('btnDes').disabled = !on;
+  $('portInfo').textContent = on ? 'Conectado a ' + portName(port) + ' · 115200 baud' : 'Nenhuma porta aberta.';
+}
+async function openPort(p, auto) {
+  if (port || opening) return;
+  opening = true;
   try {
-    port = await navigator.serial.requestPort();
-    await port.open({ baudRate: 115200 });
-    setConn(true); logLine('--', 'Porta aberta (115200 baud)');
+    await p.open({ baudRate: 115200 });
+    port = p;
+    // DTR ligado / RTS desligado = modo normal (sem entrar em gravacao) no USB nativo do ESP32-C3
+    try { await port.setSignals({ dataTerminalReady: true, requestToSend: false }); } catch (e) {}
+    setConn(true); logLine('--', (auto ? 'Reconectado automaticamente: ' : 'Porta aberta: ') + portName(port));
     var enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(function () {}); writer = enc.writable.getWriter();
     keep = true; readLoop();
-  } catch (e) { port = null; if (e.name !== 'NotFoundError') { logLine('!!', e.message); toast('Erro: ' + e.message); } }
+    if (auto) toast('Leitor ' + portName(port) + ' conectado.');
+  } catch (e) {
+    var msg = /already open|em uso|Failed to open/i.test(e.message) ? 'A porta está em uso por outro programa (Arduino IDE, monitor serial ou outra aba). Feche-o e tente de novo.' : e.message;
+    logLine('!!', 'Não abriu ' + portName(p) + ': ' + msg); if (!auto) toast(msg);
+  } finally { opening = false; }
+}
+async function connect(anyPort) {
+  try {
+    var p = await navigator.serial.requestPort(anyPort === true ? {} : { filters: [{ usbVendorId: ESPRESSIF_VID }] });
+    await openPort(p, false);
+  } catch (e) {
+    if (e.name === 'NotFoundError') { if (anyPort !== true) logLine('--', 'Nenhuma porta escolhida. Se o leitor não usa USB nativo, clique em "Outra porta USB".'); }
+    else { logLine('!!', e.message); toast('Erro: ' + e.message); }
+  }
+}
+async function autoConnect() {
+  var ports = await navigator.serial.getPorts();
+  var esp = ports.find(function (p) { return (p.getInfo().usbVendorId) === ESPRESSIF_VID; }) || (ports.length === 1 ? ports[0] : null);
+  if (esp) await openPort(esp, true);
 }
 async function readLoop() {
   var dec = new TextDecoderStream(), closed = port.readable.pipeTo(dec.writable).catch(function () {});
@@ -293,6 +327,7 @@ async function readLoop() {
         ln = ln.replace(/\r/g, '').trim(); if (!ln) return;
         logLine('<-', ln);
         if (ln.indexOf('CARD:') === 0) handleCard(ln.slice(5), true);
+        else if (/:READY$/.test(ln)) { logLine('--', 'Firmware do leitor pronto'); toast('Leitor pronto.'); }
       });
     }
   } catch (e) { if (keep) { logLine('!!', 'Conexão perdida: ' + e.message); toast('Leitor desconectado.'); } }
@@ -306,9 +341,14 @@ async function disconnect() {
   try { if (port) await port.close(); } catch (e) {}
   port = reader = writer = null; captureMode = false; setConn(false); logLine('--', 'Desconectado');
 }
-$('btnCon').onclick = connect; $('btnDes').onclick = disconnect;
-if (!('serial' in navigator)) { $('noSerial').style.display = ''; $('btnCon').disabled = true; }
-else navigator.serial.addEventListener('disconnect', function (e) { if (port && e.target === port) { logLine('!!', 'Cabo desconectado'); disconnect(); } });
+$('btnCon').onclick = function () { connect(false); }; $('btnOutra').onclick = function () { connect(true); }; $('btnDes').onclick = disconnect;
+if (!('serial' in navigator)) { $('noSerial').style.display = ''; $('btnCon').disabled = $('btnOutra').disabled = true; }
+else {
+  navigator.serial.addEventListener('disconnect', function (e) { if (port && e.target === port) { logLine('!!', 'Cabo desconectado'); disconnect(); } });
+  // Ao plugar de novo um leitor ja autorizado, conecta sozinho
+  navigator.serial.addEventListener('connect', function (e) { if (!port) { logLine('--', 'Cabo conectado: ' + portName(e.target)); openPort(e.target, true); } });
+  autoConnect().catch(function () {});
+}
 
 /* ===== Relatorio ===== */
 function filtered() {

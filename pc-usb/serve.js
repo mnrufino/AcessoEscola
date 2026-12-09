@@ -7,7 +7,7 @@ const fs = require('fs');
 const path = require('path');
 
 const root = path.resolve(process.argv[2] || __dirname);
-const port = Number(process.argv[3] || process.env.PORT || 8090);
+const port = Number(process.argv[3] || process.env.PORT || 8091);
 const host = '127.0.0.1'; // acessivel apenas neste computador
 
 const types = {
