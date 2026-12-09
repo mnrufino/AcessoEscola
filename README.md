@@ -30,7 +30,7 @@ O relógio do ESP32 é acertado automaticamente quando alguém abre o painel, ou
 
 1. Arduino IDE → **Arquivo › Preferências › URLs adicionais**: `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
 2. **Ferramentas › Placa › Gerenciador de placas**: instale **esp32** (Espressif Systems).
-3. **Gerenciar bibliotecas**: instale **MFRC522** (GithubCommunity) e **ArduinoJson** (Benoit Blanchon, versão 7).
+3. **Gerenciar bibliotecas**: instale **MFRC522** (GithubCommunity), **ArduinoJson** (Benoit Blanchon, versão 7) e **U8g2** (olikraus).
 4. Abra `firmware/acessoescola_rfid/acessoescola_rfid.ino`.
 5. Ferramentas:
    - Placa: **ESP32C3 Dev Module**
@@ -41,14 +41,29 @@ O relógio do ESP32 é acertado automaticamente quando alguém abre o painel, ou
 
 Depois disso o cabo pode ser substituído por qualquer fonte USB de 5 V.
 
-## Ligação do leitor — PENDENTE
+## Placa e ligação do leitor
 
-A pinagem do firmware é **provisória** (RC522 em SPI: SCK 4, MISO 5, MOSI 6, SS 7, RST 10).
-**Atenção:** em placas ESP32-C3 com display OLED embutido, o display costuma usar os GPIO 5 e 6 (I2C), os mesmos do SPI padrão. Confirme a sua placa antes de ligar os fios. Se for o caso, mova o SPI para outros GPIOs (`SPI.begin(SCK, MISO, MOSI, SS)` no `setup()`).
+Placa usada: **ESP32-C3 com display OLED 0,42" embutido** (72×40, SSD1306). O display já vem ligado por dentro em **GPIO5 (SDA)** e **GPIO6 (SCL)**, então esses dois pinos ficam fora do leitor. O LED azul fica no GPIO8, e o botão BOOT no GPIO9.
 
-- Use 3,3 V no RC522 e nos sinais lógicos.
+Ligação do leitor **RC522** (faça com a placa desligada do USB):
+
+| RC522 | ESP32-C3 (serigrafia da placa) |
+|---|---|
+| SDA (SS) | 7 |
+| SCK | 4 |
+| MOSI | 10 |
+| MISO | 3 |
+| RST | 1 |
+| 3.3V | 3V |
+| GND | GD |
+| IRQ | não ligar |
+
+- Alimente o RC522 com **3,3 V** (pino 3V). **Nunca 5 V.**
 - Não ligue fechaduras, relés ou cargas direto nos GPIOs.
-- O display está previsto na função `mostrar()` do firmware, mas só será desenhado depois de confirmar o controlador e o endereço I2C.
+- Evite os pinos 2, 8 e 9: eles definem o modo de boot da placa.
+- Confirme o modelo impresso no seu módulo leitor. A tabela vale para o RC522 (13,56 MHz) com 8 pinos.
+
+O display mostra a rede e o IP ao ligar, depois "APROXIME o cartão", e o resultado (LIBERADO / NEGADO, com o nome) por 3 segundos a cada leitura.
 
 ## Estrutura
 
@@ -74,7 +89,7 @@ O firmware também escreve na serial USB `CARD:<UID>` e `RESULT:AUTHORIZED` / `R
 
 ## Pendências
 
-- Confirmar placa ESP32-C3, modelo do leitor RFID e pinagem (atenção ao conflito com o display).
+- Confirmar o modelo do módulo leitor RFID antes de ligar os fios.
 - Compilar e gravar o firmware (o pacote esp32 e as bibliotecas ainda precisam ser instalados no Arduino IDE).
 - Testar com cartão físico.
-- Desenhar as mensagens no display depois de identificar o controlador.
+- Conferir o display na placa real. Se a imagem sair deslocada, há uma alternativa comentada no firmware.

@@ -14,13 +14,13 @@
  * TROQUE as senhas na aba "Configuracoes" no primeiro uso.
  *
  * Bibliotecas (Arduino IDE > Gerenciar bibliotecas):
- *   - MFRC522 (GithubCommunity)       - ArduinoJson (Benoit Blanchon) v7
+ *   - MFRC522 (GithubCommunity)   - ArduinoJson (Benoit Blanchon) v7   - U8g2 (olikraus)
  * Placa: "ESP32C3 Dev Module" (pacote esp32 da Espressif)
  *   - USB CDC On Boot: Enabled   (para ver o Serial pela COM do USB nativo)
  *   - Partition Scheme: um esquema com SPIFFS/LittleFS (ex.: "Default 4MB with spiffs")
  *
- * IMPORTANTE: a pinagem abaixo e PROVISORIA. Confirme a revisao da placa,
- * o modelo do leitor e os GPIOs livres antes de ligar os fios.
+ * Placa: ESP32-C3 com OLED 0,42" embutido (72x40, SSD1306, I2C em GPIO5/GPIO6).
+ * Ligacao do leitor RC522: veja a tabela de PINAGEM abaixo e o README.
  */
 
 #include <WiFi.h>
@@ -33,18 +33,33 @@
 #include <ArduinoJson.h>
 #include <time.h>
 #include <sys/time.h>
+#include <Wire.h>
+#include <U8g2lib.h>
 #include "painel.h"
 
 // ============================================================
-// PINAGEM — PENDENTE DE CONFIRMACAO
-// SPI padrao do ESP32-C3: SCK=4, MISO=5, MOSI=6.
-// ATENCAO: em placas ESP32-C3 com display OLED embutido, o display
-// costuma usar I2C nos GPIO 5 e 6 — o mesmo par do SPI padrao acima.
-// Confira a sua placa antes de ligar: pode ser preciso mover o SPI
-// para outros GPIOs com SPI.begin(SCK, MISO, MOSI, SS).
+// PINAGEM — placa ESP32-C3 com OLED 0,42" embutido
+// Ocupados pela placa: GPIO5 = SDA e GPIO6 = SCL do display (nao use no leitor),
+//                      GPIO8 = LED azul, GPIO9 = botao BOOT, GPIO2/8/9 = pinos de boot.
+// Leitor RC522 (SPI) nos GPIOs livres:
+//   RC522   ->  ESP32-C3
+//   SDA(SS) ->  7
+//   SCK     ->  4
+//   MOSI    ->  10
+//   MISO    ->  3
+//   RST     ->  1
+//   3.3V    ->  3V      (NUNCA 5V)
+//   GND     ->  GD
+// Teste a ligacao com a placa desligada do USB.
 // ============================================================
-#define RST_PIN   10   // PENDENTE
-#define SS_PIN     7   // PENDENTE
+#define OLED_SDA   5
+#define OLED_SCL   6
+#define RC_SCK     4
+#define RC_MISO    3
+#define RC_MOSI   10
+#define SS_PIN     7
+#define RST_PIN    1
+#define TELA_MS 3000   // tempo que o resultado fica na tela
 
 #define MAX_USERS        30
 #define MAX_EVENTS       2000   // ao passar disso, mantem os 1500 mais recentes
@@ -63,6 +78,11 @@ int nUsers = 0;
 WebServer server(80);
 Preferences prefs;
 MFRC522 rfid(SS_PIN, RST_PIN);
+// OLED 0,42" 72x40 (SSD1306). Se a imagem sair deslocada, troque por
+// U8G2_SSD1306_128X64_NONAME_F_HW_I2C e desenhe com deslocamento x=30, y=12.
+U8G2_SSD1306_72X40_ER_F_HW_I2C tela(U8G2_R0, U8X8_PIN_NONE, OLED_SCL, OLED_SDA);
+bool telaOk = false;
+unsigned long telaVoltaEm = 0;   // quando voltar para a tela de espera
 
 String cfgNome, cfgApSsid, cfgApPass, cfgStaSsid, cfgStaPass, cfgAdminPass;
 bool rfidOk = false;
@@ -124,11 +144,39 @@ String novoId() {
   return String(b);
 }
 
-// Ponto unico para o display: troque pelo codigo do seu OLED quando o
-// controlador e o endereco I2C estiverem confirmados.
-void mostrar(const String& l1, const String& l2) {
-  Serial.println("DISPLAY:" + l1 + "|" + l2);
-  // TODO: desenhar l1/l2 no display (controlador e pinos PENDENTES)
+// Display: 72x40 pixels, cabe ~12 caracteres por linha na fonte 6x10.
+String corta(const String& s, size_t n) { return s.length() > n ? s.substring(0, n) : s; }
+
+void desenhar(const String& l1, const String& l2, const String& l3, bool destaque) {
+  if (!telaOk) return;
+  tela.clearBuffer();
+  if (destaque) {                       // resultado em fonte maior
+    tela.setFont(u8g2_font_7x14B_tf);
+    tela.drawStr(0, 13, corta(l1, 10).c_str());
+    tela.setFont(u8g2_font_5x8_tf);
+    tela.drawStr(0, 26, corta(l2, 14).c_str());
+    tela.drawStr(0, 37, corta(l3, 14).c_str());
+  } else {
+    tela.setFont(u8g2_font_6x10_tf);
+    tela.drawStr(0, 10, corta(l1, 12).c_str());
+    tela.setFont(u8g2_font_5x8_tf);
+    tela.drawStr(0, 24, corta(l2, 14).c_str());
+    tela.drawStr(0, 36, corta(l3, 14).c_str());
+  }
+  tela.sendBuffer();
+}
+
+void telaEspera() {
+  telaVoltaEm = 0;
+  if (!rfidOk) { desenhar("LEITOR", "nao encontrado", "veja a ligacao", false); return; }
+  desenhar("APROXIME", "o cartao", WiFi.softAPIP().toString(), false);
+}
+
+// Mostra uma mensagem e volta para a tela de espera depois de TELA_MS
+void mostrar(const String& l1, const String& l2, const String& l3 = "", bool destaque = true) {
+  Serial.println("DISPLAY:" + l1 + "|" + l2 + "|" + l3);
+  desenhar(l1, l2, l3, destaque);
+  telaVoltaEm = millis() + TELA_MS;
 }
 
 // ------------------------------------------------------------
@@ -245,7 +293,7 @@ void handleCard(const String& uid, bool fromReader) {
   if (captureMode && millis() < captureUntil) {
     captureMode = false;
     capturedUid = uid; captureSeq++;
-    mostrar("CARTAO LIDO", uid);
+    mostrar("LIDO", uid, "veja no painel");
     return;
   }
   captureMode = false;
@@ -265,7 +313,8 @@ void handleCard(const String& uid, bool fromReader) {
 
   Serial.println("CARD:" + uid);
   Serial.println(ok ? "RESULT:AUTHORIZED" : "RESULT:DENIED");
-  mostrar(ok ? "AUTORIZADO" : "NEGADO", ok ? nome : (i < 0 ? String("Nao cadastrado") : String("Bloqueado")));
+  mostrar(ok ? "LIBERADO" : "NEGADO", ok ? nome : (i < 0 ? String("nao cadastrado") : String("bloqueado")),
+          ok ? (i >= 0 ? users[i].matricula : String("")) : (i >= 0 ? nome : uid));
   // TODO (opcional): acionar rele/buzzer aqui — nunca ligue cargas direto no GPIO
 }
 
@@ -414,7 +463,7 @@ void handleCapture() {
   JsonDocument b; if (!readBody(b)) return;
   captureMode = b["on"] | false;
   captureUntil = millis() + CAPTURE_MS;
-  if (captureMode) mostrar("APROXIME O", "CARTAO");
+  if (captureMode) { mostrar("CADASTRO", "aproxime o", "cartao", false); telaVoltaEm = millis() + CAPTURE_MS; }
   sendOk();
 }
 
@@ -530,6 +579,9 @@ void setup() {
   delay(300);
   Serial.println("\nAcessoEscola - iniciando");
 
+  telaOk = tela.begin();
+  if (telaOk) { tela.setContrast(200); desenhar("AcessoEscola", "iniciando...", "", false); }
+
   fsOk = LittleFS.begin(true);
   if (!fsOk) Serial.println("ERRO: memoria de arquivos (LittleFS) indisponivel - verifique o Partition Scheme");
 
@@ -537,7 +589,7 @@ void setup() {
   loadUsers();
   countEvents();
 
-  SPI.begin();
+  SPI.begin(RC_SCK, RC_MISO, RC_MOSI, SS_PIN);
   rfid.PCD_Init();
   byte v = rfid.PCD_ReadRegister(MFRC522::VersionReg);
   rfidOk = (v != 0x00 && v != 0xFF);
@@ -548,13 +600,15 @@ void setup() {
 
   Serial.printf("%d usuarios, %lu acessos registrados\n", nUsers, (unsigned long)eventCount);
   Serial.println("ACESSOESCOLA:READY");
-  mostrar(cfgNome, rfidOk ? "Pronto" : "Leitor ausente");
+  desenhar(corta(cfgNome, 12), "Rede: " + cfgApSsid, WiFi.softAPIP().toString(), false);
+  telaVoltaEm = millis() + 5000;   // mostra a rede por 5 s e vai para a espera
 }
 
 void loop() {
   server.handleClient();
   readCard();
   checkSta();
-  if (restartAt && millis() > restartAt) ESP.restart();
+  if (telaVoltaEm && millis() > telaVoltaEm) telaEspera();
+  if (restartAt && millis() > restartAt) { desenhar("REINICIANDO", "", "", false); delay(200); ESP.restart(); }
   delay(2);
 }
