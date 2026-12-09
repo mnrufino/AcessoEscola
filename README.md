@@ -29,7 +29,7 @@ O relógio do ESP32 é acertado automaticamente quando alguém abre o painel, ou
 ## Gravar o firmware (uma vez, pelo cabo USB)
 
 1. Arduino IDE → **Arquivo › Preferências › URLs adicionais**: `https://espressif.github.io/arduino-esp32/package_esp32_index.json`
-2. **Ferramentas › Placa › Gerenciador de placas**: instale **esp32** (Espressif Systems).
+2. **Ferramentas › Placa › Gerenciador de placas**: instale **esp32** (Espressif Systems) na versão **3.3.13**. A versão 4.0.0 falha na etapa final da compilação no Windows quando o nome do usuário tem espaço (ex.: `C:\Users\Manoel Rufino`).
 3. **Gerenciar bibliotecas**: instale **MFRC522** (GithubCommunity), **ArduinoJson** (Benoit Blanchon, versão 7) e **U8g2** (olikraus).
 4. Abra `firmware/acessoescola_rfid/acessoescola_rfid.ino`.
 5. Ferramentas:
@@ -90,6 +90,6 @@ O firmware também escreve na serial USB `CARD:<UID>` e `RESULT:AUTHORIZED` / `R
 ## Pendências
 
 - Confirmar o modelo do módulo leitor RFID antes de ligar os fios.
-- Compilar e gravar o firmware (o pacote esp32 e as bibliotecas ainda precisam ser instalados no Arduino IDE).
+- ~~Compilar e gravar o firmware~~: feito em 09/12/2026 na COM7 (esp32 3.3.13; 94% da memória de programa).
 - Testar com cartão físico.
 - Conferir o display na placa real. Se a imagem sair deslocada, há uma alternativa comentada no firmware.
