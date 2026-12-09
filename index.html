@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AcessoEscola — Controle de acesso RFID</title>
+<style>
+  :root{--navy:#142238;--blue:#2457d6;--bg:#f3f5f9;--card:#fff;--text:#1d2633;--muted:#6b7686;--line:#e2e6ee;--ok:#1e8e4e;--okbg:#e5f5ec;--bad:#c7362f;--badbg:#fbe9e8;--warn:#a86a00;--warnbg:#fff4dc}
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--text);font-size:15px}
+  header{background:var(--navy);color:#fff;padding:14px 20px;display:flex;align-items:center;gap:16px;flex-wrap:wrap}
+  header h1{font-size:18px;margin:0;font-weight:600}
+  header h1 small{font-weight:400;opacity:.7;font-size:13px;margin-left:6px}
+  nav{display:flex;gap:4px;margin-left:auto;flex-wrap:wrap}
+  nav button{background:transparent;color:#cfd8e8;border:0;padding:8px 14px;border-radius:6px;cursor:pointer;font-size:14px}
+  nav button.on{background:var(--blue);color:#fff}
+  .pill{display:inline-flex;align-items:center;gap:6px;font-size:12px;padding:4px 10px;border-radius:99px;background:#24344f;color:#cfd8e8}
+  .pill i{width:8px;height:8px;border-radius:50%;background:#7c8798;display:inline-block}
+  .pill.on i{background:#3ddc84}
+  main{max-width:1100px;margin:0 auto;padding:20px}
+  section{display:none}section.on{display:block}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:18px;margin-bottom:16px}
+  .card h2{font-size:16px;margin:0 0 12px}
+  .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-bottom:16px}
+  .stat{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px}
+  .stat b{display:block;font-size:26px}.stat span{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+  .last{display:flex;align-items:center;gap:14px;padding:16px;border-radius:10px;font-size:18px;font-weight:600}
+  .last.ok{background:var(--okbg);color:var(--ok)}.last.bad{background:var(--badbg);color:var(--bad)}.last.idle{background:var(--bg);color:var(--muted);font-weight:400;font-size:15px}
+  .last small{display:block;font-weight:400;font-size:13px;opacity:.85}
+  table{width:100%;border-collapse:collapse;font-size:14px}
+  th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line)}
+  th{font-size:12px;color:var(--muted);text-transform:uppercase;font-weight:600}
+  .tag{font-size:12px;padding:2px 8px;border-radius:99px;font-weight:600}
+  .tag.ok{background:var(--okbg);color:var(--ok)}.tag.bad{background:var(--badbg);color:var(--bad)}.tag.warn{background:var(--warnbg);color:var(--warn)}
+  .row{display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .row>div{flex:1;min-width:160px}
+  label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  input,select{width:100%;padding:9px 10px;border:1px solid var(--line);border-radius:6px;font-size:14px;background:#fff}
+  input:focus,select:focus{outline:2px solid var(--blue);outline-offset:-1px}
+  button.b{background:var(--blue);color:#fff;border:0;padding:9px 14px;border-radius:6px;cursor:pointer;font-size:14px;white-space:nowrap}
+  button.b.sec{background:#fff;color:var(--text);border:1px solid var(--line)}
+  button.b.red{background:var(--bad)}
+  button.b:disabled{opacity:.5;cursor:not-allowed}
+  button.l{background:none;border:0;color:var(--blue);cursor:pointer;padding:2px 4px;font-size:13px}
+  button.l.red{color:var(--bad)}
+  .muted{color:var(--muted);font-size:13px}
+  .log{background:#0f1a2b;color:#cde3ff;font-family:Consolas,monospace;font-size:12px;border-radius:8px;padding:10px;height:220px;overflow:auto;white-space:pre-wrap}
+  .alert{padding:10px 12px;border-radius:8px;font-size:13px;margin-bottom:12px}
+  .alert.warn{background:var(--warnbg);color:var(--warn)}
+  #toast{position:fixed;bottom:20px;right:20px;background:var(--navy);color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;max-width:320px}
+  #toast.show{opacity:1}
+  .wait{animation:pulse 1s infinite}@keyframes pulse{50%{opacity:.5}}
+  @media(max-width:700px){nav{margin-left:0;width:100%}td,th{padding:6px}.hide-sm{display:none}}
+</style>
+</head>
+<body>
+<header>
+  <h1>AcessoEscola <small>controle de acesso RFID</small></h1>
+  <span class="pill" id="pill"><i></i><span id="pillTxt">Leitor desconectado</span></span>
+  <nav>
+    <button data-tab="painel" class="on">Painel</button>
+    <button data-tab="usuarios">Usuários</button>
+    <button data-tab="leitor">Leitor RFID</button>
+    <button data-tab="backup">Relatório e backup</button>
+  </nav>
+</header>
+
+<main>
+  <!-- PAINEL -->
+  <section id="painel" class="on">
+    <div class="stats">
+      <div class="stat"><span>Usuários</span><b id="sUsers">0</b></div>
+      <div class="stat"><span>Autorizados hoje</span><b id="sOk">0</b></div>
+      <div class="stat"><span>Negados hoje</span><b id="sBad">0</b></div>
+      <div class="stat"><span>Bloqueados</span><b id="sBlock">0</b></div>
+    </div>
+    <div class="card">
+      <h2>Último acesso</h2>
+      <div id="last" class="last idle">Aproxime um cartão do leitor.</div>
+      <div class="row" style="margin-top:12px">
+        <div><label>Teste sem leitor: digite um UID</label><input id="manualUid" placeholder="Ex.: A1B2C3D4"></div>
+        <button class="b sec" id="btnManual">Simular leitura</button>
+      </div>
+    </div>
+    <div class="card">
+      <h2>Acessos recentes</h2>
+      <table><thead><tr><th>Data/hora</th><th>Usuário</th><th class="hide-sm">UID</th><th>Resultado</th></tr></thead><tbody id="recent"></tbody></table>
+    </div>
+  </section>
+
+  <!-- USUARIOS -->
+  <section id="usuarios">
+    <div class="card">
+      <h2 id="formTitle">Novo usuário</h2>
+      <div class="row">
+        <div><label>Nome *</label><input id="fNome" maxlength="80"></div>
+        <div><label>Matrícula</label><input id="fMat" maxlength="30"></div>
+        <div><label>UID do cartão *</label><input id="fUid" maxlength="20" placeholder="Leia ou digite"></div>
+        <button class="b sec" id="btnLerUid">Ler cartão</button>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <button class="b" id="btnSalvar">Salvar</button>
+        <button class="b sec" id="btnCancelar" style="display:none">Cancelar edição</button>
+        <span class="muted" id="limite"></span>
+      </div>
+    </div>
+    <div class="card">
+      <div class="row" style="margin-bottom:10px"><div><input id="busca" placeholder="Buscar por nome, matrícula ou UID"></div></div>
+      <table><thead><tr><th>Nome</th><th class="hide-sm">Matrícula</th><th>UID</th><th>Situação</th><th></th></tr></thead><tbody id="lista"></tbody></table>
+    </div>
+  </section>
+
+  <!-- LEITOR -->
+  <section id="leitor">
+    <div class="card">
+      <h2>Leitor RFID (ESP32 via USB)</h2>
+      <div id="noSerial" class="alert warn" style="display:none">Este navegador não tem Web Serial. Use Google Chrome ou Microsoft Edge e abra o sistema por <b>http://localhost</b> (iniciar.cmd) ou pelo arquivo direto.</div>
+      <p class="muted">115200 baud · o ESP32 envia <code>CARD:&lt;UID&gt;</code> e recebe <code>RESULT:AUTHORIZED</code> ou <code>RESULT:DENIED</code>.</p>
+      <div class="row">
+        <button class="b" id="btnCon">Conectar leitor</button>
+        <button class="b red" id="btnDes" disabled>Desconectar</button>
+      </div>
+    </div>
+    <div class="card"><h2>Comunicação</h2><div class="log" id="log"></div></div>
+  </section>
+
+  <!-- BACKUP -->
+  <section id="backup">
+    <div class="card">
+      <h2>Relatório de acessos</h2>
+      <div class="row">
+        <div><label>De</label><input type="date" id="rDe"></div>
+        <div><label>Até</label><input type="date" id="rAte"></div>
+        <div><label>Resultado</label><select id="rRes"><option value="">Todos</option><option value="AUTORIZADO">Autorizado</option><option value="NEGADO">Negado</option></select></div>
+        <div><label>Buscar</label><input id="rBusca" placeholder="Nome ou UID"></div>
+        <button class="b sec" id="btnCsv">Exportar CSV</button>
+      </div>
+      <p class="muted" id="rTotal"></p>
+      <table><thead><tr><th>Data/hora</th><th>Usuário</th><th class="hide-sm">UID</th><th>Resultado</th><th class="hide-sm">Motivo</th></tr></thead><tbody id="rLista"></tbody></table>
+    </div>
+    <div class="card">
+      <h2>Backup</h2>
+      <p class="muted">Os dados ficam salvos neste navegador, neste computador. Exporte o backup para guardar uma cópia ou levar para outro computador. A importação também aceita backups do SmartAccess IoT (app-local).</p>
+      <div class="row">
+        <button class="b" id="btnExp">Exportar backup (JSON)</button>
+        <button class="b sec" id="btnImpMerge">Importar (juntar)</button>
+        <button class="b sec" id="btnImpRepl">Importar (substituir tudo)</button>
+        <button class="b red" id="btnLimparLog">Apagar histórico de acessos</button>
+        <input type="file" id="fileImp" accept=".json,application/json" hidden>
+      </div>
+    </div>
+  </section>
+</main>
+<div id="toast"></div>
+
+<script>
+'use strict';
+/* ===== Armazenamento (localStorage) ===== */
+var KEY = 'acessoescola-v1', MAX_USERS = 30, MAX_EVENTS = 5000;
+var db = { users: [], events: [] };
+var memoryOnly = false;
+function load() {
+  try { var raw = localStorage.getItem(KEY); if (raw) { var d = JSON.parse(raw); db.users = d.users || []; db.events = d.events || []; } }
+  catch (e) { memoryOnly = true; toast('Armazenamento indisponível: os dados não serão salvos ao fechar.'); }
+}
+function save() {
+  if (db.events.length > MAX_EVENTS) db.events = db.events.slice(-MAX_EVENTS);
+  try { localStorage.setItem(KEY, JSON.stringify(db)); }
+  catch (e) { if (!memoryOnly) { memoryOnly = true; toast('Não foi possível salvar. Exporte um backup.'); } }
+}
+function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+function normUid(s) { return String(s || '').replace(/[\s:-]/g, '').toUpperCase(); }
+function findByUid(u) { return db.users.find(function (x) { return x.uid === u; }); }
+
+/* ===== Utilidades ===== */
+function $(id) { return document.getElementById(id); }
+function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+function fmt(ts) { var d = new Date(ts); return d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR'); }
+function dayKey(ts) { var d = new Date(ts); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+var tt; function toast(m) { var t = $('toast'); t.textContent = m; t.classList.add('show'); clearTimeout(tt); tt = setTimeout(function () { t.classList.remove('show'); }, 3000); }
+function download(name, text, type) {
+  var a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: type })); a.download = name;
+  document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+function resTag(r) { return '<span class="tag ' + (r === 'AUTORIZADO' ? 'ok' : 'bad') + '">' + r + '</span>'; }
+
+/* ===== Abas ===== */
+document.querySelectorAll('nav button').forEach(function (b) {
+  b.onclick = function () { showTab(b.dataset.tab); };
+});
+function showTab(t) {
+  document.querySelectorAll('nav button').forEach(function (b) { b.classList.toggle('on', b.dataset.tab === t); });
+  document.querySelectorAll('section').forEach(function (s) { s.classList.toggle('on', s.id === t); });
+  location.hash = t; render();
+}
+
+/* ===== Acesso ===== */
+var captureMode = false;
+function handleCard(raw, fromReader) {
+  var u = normUid(raw);
+  if (!/^[0-9A-F]{4,20}$/.test(u)) { toast('UID inválido: ' + raw); return; }
+  if (captureMode) {
+    captureMode = false; $('btnLerUid').textContent = 'Ler cartão'; $('btnLerUid').classList.remove('wait');
+    $('fUid').value = u; toast('Cartão lido: ' + u);
+    if (fromReader) sendLine('RESULT:DENIED'); // so registra o UID; nao libera
+    return;
+  }
+  var user = findByUid(u), result, motivo;
+  if (!user) { result = 'NEGADO'; motivo = 'Cartão não cadastrado'; }
+  else if (user.status !== 'ativo') { result = 'NEGADO'; motivo = 'Usuário bloqueado'; }
+  else { result = 'AUTORIZADO'; motivo = ''; }
+  var ev = { ts: Date.now(), uid: u, userId: user ? user.id : null, nome: user ? user.nome : '', result: result, motivo: motivo, origem: fromReader ? 'leitor' : 'teste' };
+  db.events.push(ev); save();
+  if (fromReader) sendLine(result === 'AUTORIZADO' ? 'RESULT:AUTHORIZED' : 'RESULT:DENIED');
+  var el = $('last');
+  el.className = 'last ' + (result === 'AUTORIZADO' ? 'ok' : 'bad');
+  el.innerHTML = (result === 'AUTORIZADO' ? '✔ ' : '✖ ') + result + ' — ' + esc(user ? user.nome : 'Desconhecido') +
+    '<small>' + fmt(ev.ts) + ' · UID ' + u + (motivo ? ' · ' + esc(motivo) : '') + (fromReader ? '' : ' · simulação') + '</small>';
+  render();
+}
+$('btnManual').onclick = function () { handleCard($('manualUid').value, false); $('manualUid').value = ''; };
+$('manualUid').onkeydown = function (e) { if (e.key === 'Enter') $('btnManual').click(); };
+
+/* ===== Usuarios ===== */
+var editId = null;
+$('btnSalvar').onclick = function () {
+  var nome = $('fNome').value.trim(), mat = $('fMat').value.trim(), u = normUid($('fUid').value);
+  if (!nome) return toast('Informe o nome.');
+  if (!/^[0-9A-F]{4,20}$/.test(u)) return toast('UID inválido: use só letras A-F e números (4 a 20).');
+  var dono = findByUid(u);
+  if (dono && dono.id !== editId) return toast('Este cartão já pertence a ' + dono.nome + '.');
+  if (editId) {
+    var x = db.users.find(function (y) { return y.id === editId; });
+    x.nome = nome; x.matricula = mat; x.uid = u; toast('Usuário atualizado.');
+  } else {
+    if (db.users.length >= MAX_USERS) return toast('Limite de ' + MAX_USERS + ' usuários atingido.');
+    db.users.push({ id: uid(), nome: nome, matricula: mat, uid: u, status: 'ativo', criado: Date.now() }); toast('Usuário cadastrado.');
+  }
+  save(); clearForm(); render();
+};
+function clearForm() { editId = null; $('fNome').value = $('fMat').value = $('fUid').value = ''; $('formTitle').textContent = 'Novo usuário'; $('btnCancelar').style.display = 'none'; }
+$('btnCancelar').onclick = clearForm;
+$('btnLerUid').onclick = function () {
+  if (!port) return toast('Conecte o leitor na aba "Leitor RFID" (ou digite o UID).');
+  captureMode = !captureMode;
+  this.textContent = captureMode ? 'Aproxime o cartão…' : 'Ler cartão'; this.classList.toggle('wait', captureMode);
+};
+$('busca').oninput = render;
+function editUser(id) {
+  var x = db.users.find(function (y) { return y.id === id; }); if (!x) return;
+  editId = id; $('fNome').value = x.nome; $('fMat').value = x.matricula || ''; $('fUid').value = x.uid;
+  $('formTitle').textContent = 'Editar: ' + x.nome; $('btnCancelar').style.display = ''; window.scrollTo(0, 0);
+}
+function toggleUser(id) { var x = db.users.find(function (y) { return y.id === id; }); x.status = x.status === 'ativo' ? 'bloqueado' : 'ativo'; save(); render(); toast(x.nome + ': ' + x.status); }
+function delUser(id) {
+  var x = db.users.find(function (y) { return y.id === id; });
+  if (!confirm('Excluir ' + x.nome + '? O histórico de acessos é mantido.')) return;
+  db.users = db.users.filter(function (y) { return y.id !== id; }); if (editId === id) clearForm(); save(); render();
+}
+$('lista').onclick = function (e) {
+  var b = e.target.closest('button[data-a]'); if (!b) return;
+  ({ edit: editUser, toggle: toggleUser, del: delUser })[b.dataset.a](b.dataset.id);
+};
+
+/* ===== Leitor serial ===== */
+var port = null, reader = null, writer = null, keep = false;
+function logLine(dir, txt) {
+  var l = $('log'); l.textContent += new Date().toLocaleTimeString('pt-BR') + ' ' + dir + ' ' + txt + '\n';
+  if (l.textContent.length > 20000) l.textContent = l.textContent.slice(-15000);
+  l.scrollTop = l.scrollHeight;
+}
+function setConn(on) {
+  $('pill').classList.toggle('on', on); $('pillTxt').textContent = on ? 'Leitor conectado' : 'Leitor desconectado';
+  $('btnCon').disabled = on; $('btnDes').disabled = !on;
+}
+async function connect() {
+  try {
+    port = await navigator.serial.requestPort();
+    await port.open({ baudRate: 115200 });
+    setConn(true); logLine('--', 'Porta aberta (115200 baud)');
+    var enc = new TextEncoderStream(); enc.readable.pipeTo(port.writable).catch(function () {}); writer = enc.writable.getWriter();
+    keep = true; readLoop();
+  } catch (e) { port = null; if (e.name !== 'NotFoundError') { logLine('!!', e.message); toast('Erro: ' + e.message); } }
+}
+async function readLoop() {
+  var dec = new TextDecoderStream(), closed = port.readable.pipeTo(dec.writable).catch(function () {});
+  reader = dec.readable.getReader(); var buf = '';
+  try {
+    while (keep) {
+      var r = await reader.read(); if (r.done) break;
+      buf += r.value; var lines = buf.split('\n'); buf = lines.pop();
+      lines.forEach(function (ln) {
+        ln = ln.replace(/\r/g, '').trim(); if (!ln) return;
+        logLine('<-', ln);
+        if (ln.indexOf('CARD:') === 0) handleCard(ln.slice(5), true);
+      });
+    }
+  } catch (e) { if (keep) { logLine('!!', 'Conexão perdida: ' + e.message); toast('Leitor desconectado.'); } }
+  finally { try { reader.releaseLock(); } catch (e) {} await closed; if (keep) await disconnect(); }
+}
+async function sendLine(t) { if (!writer) return; try { await writer.write(t + '\n'); logLine('->', t); } catch (e) { logLine('!!', e.message); } }
+async function disconnect() {
+  keep = false;
+  try { if (reader) await reader.cancel(); } catch (e) {}
+  try { if (writer) { await writer.close(); } } catch (e) {}
+  try { if (port) await port.close(); } catch (e) {}
+  port = reader = writer = null; captureMode = false; setConn(false); logLine('--', 'Desconectado');
+}
+$('btnCon').onclick = connect; $('btnDes').onclick = disconnect;
+if (!('serial' in navigator)) { $('noSerial').style.display = ''; $('btnCon').disabled = true; }
+else navigator.serial.addEventListener('disconnect', function (e) { if (port && e.target === port) { logLine('!!', 'Cabo desconectado'); disconnect(); } });
+
+/* ===== Relatorio ===== */
+function filtered() {
+  var de = $('rDe').value, ate = $('rAte').value, res = $('rRes').value, q = $('rBusca').value.trim().toLowerCase();
+  return db.events.filter(function (e) {
+    var k = dayKey(e.ts);
+    if (de && k < de) return false; if (ate && k > ate) return false;
+    if (res && e.result !== res) return false;
+    if (q && (e.nome || '').toLowerCase().indexOf(q) < 0 && e.uid.toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  }).reverse();
+}
+['rDe', 'rAte', 'rRes', 'rBusca'].forEach(function (id) { $(id).oninput = render; });
+$('btnCsv').onclick = function () {
+  var rows = filtered(); if (!rows.length) return toast('Nada para exportar.');
+  var q = function (s) { return '"' + String(s == null ? '' : s).replace(/"/g, '""') + '"'; };
+  var csv = '﻿' + ['Data/hora', 'Usuario', 'UID', 'Resultado', 'Motivo', 'Origem'].join(';') + '\n' +
+    rows.map(function (e) { return [fmt(e.ts), e.nome || 'Desconhecido', e.uid, e.result, e.motivo, e.origem].map(q).join(';'); }).join('\n');
+  download('acessoescola-acessos-' + dayKey(Date.now()) + '.csv', csv, 'text/csv;charset=utf-8');
+};
+
+/* ===== Backup ===== */
+$('btnExp').onclick = function () {
+  download('acessoescola-backup-' + dayKey(Date.now()) + '.json',
+    JSON.stringify({ app: 'AcessoEscola', versao: 1, exportado: new Date().toISOString(), users: db.users, events: db.events }, null, 2), 'application/json');
+};
+var importReplace = false;
+$('btnImpMerge').onclick = function () { importReplace = false; $('fileImp').click(); };
+$('btnImpRepl').onclick = function () { importReplace = true; $('fileImp').click(); };
+$('fileImp').onchange = function () {
+  var f = this.files[0]; this.value = ''; if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () {
+    var data; try { data = convert(JSON.parse(rd.result)); } catch (e) { return toast('Arquivo inválido: ' + e.message); }
+    if (importReplace && !confirm('Substituir TODOS os dados atuais por ' + data.users.length + ' usuários e ' + data.events.length + ' acessos?')) return;
+    var users = importReplace ? [] : db.users.slice(), events = importReplace ? [] : db.events.slice(), add = 0, skip = 0;
+    data.users.forEach(function (u) {
+      if (users.some(function (x) { return x.uid === u.uid; }) || users.length >= MAX_USERS) { skip++; return; }
+      users.push(u); add++;
+    });
+    var seen = {}; events.forEach(function (e) { seen[e.ts + e.uid] = 1; });
+    data.events.forEach(function (e) { if (!seen[e.ts + e.uid]) events.push(e); });
+    events.sort(function (a, b) { return a.ts - b.ts; });
+    db.users = users; db.events = events; save(); render();
+    toast(add + ' usuário(s) importado(s)' + (skip ? ', ' + skip + ' ignorado(s) (UID repetido ou limite)' : '') + '.');
+  };
+  rd.readAsText(f);
+};
+// Aceita backup desta versao ou do app-local (users + cards + accessEvents)
+function convert(d) {
+  if (d && Array.isArray(d.users) && Array.isArray(d.events)) return { users: d.users.map(cleanUser).filter(Boolean), events: d.events.map(cleanEvent).filter(Boolean) };
+  var s = d && d.data ? d.data : d;
+  if (!s || !Array.isArray(s.users)) throw new Error('formato não reconhecido');
+  var cards = s.cards || [], users = [], byOldId = {};
+  s.users.forEach(function (u) {
+    var c = cards.find(function (c) { return c.userId === u.id && !/block|bloq/i.test(c.status || ''); }) || cards.find(function (c) { return c.userId === u.id; });
+    if (!c) return;
+    var nu = cleanUser({ nome: u.name || u.nome, matricula: u.registration || u.matricula, uid: c.uid, status: /^(ativo|active)$/i.test(u.status || '') && !/block|bloq/i.test(c.status || '') ? 'ativo' : 'bloqueado' });
+    if (nu) { users.push(nu); byOldId[u.id] = nu; }
+  });
+  var events = (s.accessEvents || []).map(function (e) {
+    var ok = /author|autoriz/i.test(e.result || '') && !/unauth|deni|neg/i.test(e.result || '');
+    var u = e.userId != null ? byOldId[e.userId] : null;
+    return cleanEvent({ ts: new Date(e.timestamp).getTime(), uid: e.uid, nome: e.userNameSnapshot || e.userName || (u ? u.nome : ''), userId: u ? u.id : null, result: ok ? 'AUTORIZADO' : 'NEGADO', motivo: e.reason || '', origem: 'app-local' });
+  }).filter(Boolean);
+  return { users: users, events: events };
+}
+function cleanUser(u) {
+  var id = normUid(u.uid); if (!u.nome || !/^[0-9A-F]{4,20}$/.test(id)) return null;
+  return { id: u.id || uid(), nome: String(u.nome).slice(0, 80), matricula: String(u.matricula || '').slice(0, 30), uid: id, status: u.status === 'bloqueado' ? 'bloqueado' : 'ativo', criado: u.criado || Date.now() };
+}
+function cleanEvent(e) {
+  if (!e || !isFinite(e.ts) || !e.uid) return null;
+  return { ts: +e.ts, uid: normUid(e.uid), userId: e.userId || null, nome: String(e.nome || ''), result: e.result === 'AUTORIZADO' ? 'AUTORIZADO' : 'NEGADO', motivo: String(e.motivo || ''), origem: String(e.origem || '') };
+}
+$('btnLimparLog').onclick = function () {
+  if (!db.events.length) return toast('Histórico já está vazio.');
+  if (!confirm('Apagar os ' + db.events.length + ' registros de acesso? Exporte o CSV ou backup antes, se precisar.')) return;
+  db.events = []; save(); render(); toast('Histórico apagado.');
+};
+
+/* ===== Render ===== */
+function render() {
+  var today = dayKey(Date.now()), ev = db.events;
+  $('sUsers').textContent = db.users.length + ' / ' + MAX_USERS;
+  $('sOk').textContent = ev.filter(function (e) { return e.result === 'AUTORIZADO' && dayKey(e.ts) === today; }).length;
+  $('sBad').textContent = ev.filter(function (e) { return e.result === 'NEGADO' && dayKey(e.ts) === today; }).length;
+  $('sBlock').textContent = db.users.filter(function (u) { return u.status !== 'ativo'; }).length;
+  var rec = ev.slice(-15).reverse();
+  $('recent').innerHTML = rec.length ? rec.map(function (e) {
+    return '<tr><td>' + fmt(e.ts) + '</td><td>' + esc(e.nome || 'Desconhecido') + '</td><td class="hide-sm"><code>' + e.uid + '</code></td><td>' + resTag(e.result) + '</td></tr>';
+  }).join('') : '<tr><td colspan="4" class="muted">Nenhum acesso registrado ainda.</td></tr>';
+
+  var q = $('busca').value.trim().toLowerCase();
+  var us = db.users.filter(function (u) { return !q || (u.nome + ' ' + (u.matricula || '') + ' ' + u.uid).toLowerCase().indexOf(q) >= 0; })
+    .sort(function (a, b) { return a.nome.localeCompare(b.nome, 'pt-BR'); });
+  $('lista').innerHTML = us.length ? us.map(function (u) {
+    return '<tr><td>' + esc(u.nome) + '</td><td class="hide-sm">' + esc(u.matricula || '-') + '</td><td><code>' + u.uid + '</code></td><td>' +
+      (u.status === 'ativo' ? '<span class="tag ok">Ativo</span>' : '<span class="tag warn">Bloqueado</span>') + '</td><td style="white-space:nowrap">' +
+      '<button class="l" data-a="edit" data-id="' + u.id + '">Editar</button>' +
+      '<button class="l" data-a="toggle" data-id="' + u.id + '">' + (u.status === 'ativo' ? 'Bloquear' : 'Reativar') + '</button>' +
+      '<button class="l red" data-a="del" data-id="' + u.id + '">Excluir</button></td></tr>';
+  }).join('') : '<tr><td colspan="5" class="muted">' + (db.users.length ? 'Nenhum resultado.' : 'Nenhum usuário cadastrado.') + '</td></tr>';
+  $('limite').textContent = db.users.length + ' de ' + MAX_USERS + ' usuários';
+
+  var rows = filtered();
+  $('rTotal').textContent = rows.length + ' registro(s)' + (rows.length > 300 ? ' — mostrando os 300 mais recentes (o CSV traz todos)' : '');
+  $('rLista').innerHTML = rows.slice(0, 300).map(function (e) {
+    return '<tr><td>' + fmt(e.ts) + '</td><td>' + esc(e.nome || 'Desconhecido') + '</td><td class="hide-sm"><code>' + e.uid + '</code></td><td>' + resTag(e.result) + '</td><td class="hide-sm">' + esc(e.motivo || '-') + '</td></tr>';
+  }).join('') || '<tr><td colspan="5" class="muted">Nenhum registro.</td></tr>';
+}
+
+load();
+var start = location.hash.slice(1);
+showTab(['painel', 'usuarios', 'leitor', 'backup'].indexOf(start) >= 0 ? start : 'painel');
+</script>
+</body>
+</html>
